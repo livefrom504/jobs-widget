@@ -1,5 +1,10 @@
 name: Build APK
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,10 +32,19 @@ jobs:
             curl -sfL $B/fonts/rd-$w.woff -o /tmp/rd-$w.woff
             python3 -c "from fontTools.ttLib import TTFont; f=TTFont('/tmp/rd-$w.woff'); f.flavor=None; f.save('$R/assets/rd-$w.ttf')"
           done
-          ls -l $R/assets $R/res/drawable-nodpi
       - name: Build
         run: cd jobswidget && gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: jobs-widget-apk
           path: jobswidget/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish as the newest app (the app updates itself from here)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep -oP 'versionCode \K[0-9]+' jobswidget/app/build.gradle)
+          mkdir out
+          cp jobswidget/app/build/outputs/apk/debug/app-debug.apk out/jobswidget.apk
+          echo -n $V > out/version.txt
+          gh release delete app-latest --cleanup-tag --yes || true
+          gh release create app-latest out/jobswidget.apk out/version.txt --title "Newest app (automatic)" --notes "Built automatically. The app downloads this itself." --prerelease --target ${{ github.sha }}
